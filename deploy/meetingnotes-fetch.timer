@@ -1,9 +1,12 @@
 [Unit]
-Description=NBMeetingNotes — weekly pad fetch (Wednesday 11:00 UTC ≈ 4am PDT)
+Description=NBMeetingNotes — daily pad capture across the Wed→Mon window
 
 [Timer]
-# Wednesday at 11:00 UTC = ~4am PDT (UTC-7) / 3am PST (UTC-8)
-OnCalendar=Wed *-*-* 11:00:00 UTC
+# Tuesday-evening meeting → capture every morning Wed through Mon at 11:00 UTC
+# (~3am PST / 4am PDT). Every day targets the most recent Tuesday meeting; the
+# first successful capture wins and the rest are no-ops, so one unreachable
+# morning no longer loses the week. Tuesdays are skipped (meeting/reset day).
+OnCalendar=Wed,Thu,Fri,Sat,Sun,Mon *-*-* 11:00:00 UTC
 Persistent=true
 
 [Install]

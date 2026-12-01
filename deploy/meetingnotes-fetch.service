@@ -1,5 +1,5 @@
 [Unit]
-Description=MeetingNotes — fetch raw pad content from Riseup
+Description=MeetingNotes — capture raw pad content from Riseup (daily window)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,26 +7,16 @@ Wants=network-online.target
 Type=oneshot
 User=nthmost
 WorkingDirectory=/opt/nbmeetingnotes
-# Allow the retry loop below to sleep between attempts without tripping the
-# oneshot start timeout (4 retries × 300s + run time).
+# The script retries transient failures internally (default 5 × 300s), so allow
+# well past that before the oneshot start timeout trips.
 TimeoutStartSec=1800
-# Tuesday meeting → fetch Wednesday morning; "yesterday" gives Tuesday's date.
-# The pad is a single live doc that gets overwritten for the next meeting, and
-# a dropped fetch silently loses that week's notes — so retry transient pad or
-# network failures up to 5 times, 5 min apart. --fetch-only is idempotent per
-# date (a re-run on an already-captured date is a harmless no-op), so retries
-# and overlapping timer fires are safe.
-ExecStart=/bin/bash -c '\
-  DATE=$(date -d yesterday +%%Y_%%m_%%d); \
-  for attempt in 1 2 3 4 5; do \
-    if /opt/nbmeetingnotes/venv/bin/python3 -m pipeline.run --date "$DATE" --fetch-only; then \
-      echo "fetch succeeded for $DATE (attempt $attempt)"; exit 0; \
-    fi; \
-    echo "fetch attempt $attempt for $DATE failed"; \
-    [ "$attempt" -lt 5 ] && { echo "retrying in 300s"; sleep 300; }; \
-  done; \
-  echo "fetch for $DATE FAILED after 5 attempts — meeting may be missing from the archive"; \
-  exit 1'
+# All scheduling/retry/alert logic lives in the tracked script so it can be read
+# and tested. It targets the most recent Tuesday meeting, skips blank/reset
+# pads, stops once the notes are captured, and alerts Discord on failure or a
+# still-missing meeting at the end of the Wed→Mon window.
+ExecStart=/opt/nbmeetingnotes/deploy/scheduled-fetch.sh
+# App config (pad URL, DB paths, wiki creds) + the Discord webhook for alerts.
 EnvironmentFile=/opt/nbmeetingnotes/.env
+EnvironmentFile=-/home/nthmost/.secrets/zephyr-discord.env
 StandardOutput=journal
 StandardError=journal

@@ -27,7 +27,7 @@ from pathlib import Path
 
 import config
 import db
-from pipeline import fetch, adapter
+from pipeline import fetch, adapter, content_guard
 from pipeline.publish import publish as _publish
 from pipeline.trace import format_trace_markdown
 
@@ -260,18 +260,29 @@ def run_pipeline(
 
 # ── Fetch-only (no processing) ─────────────────────────────────────────────────
 
-def fetch_only(meeting_date: str) -> int:
+def fetch_only(meeting_date: str, require_content: bool = False) -> int | None:
     """
     Archive raw pad content without processing. Checks for a pre-existing wiki
     page and records an import transformation if found.
-    Returns the capture id.
+    Returns the capture id, or None if require_content is set and the pad still
+    shows the blank/reset template (nothing is archived in that case).
+
+    require_content guards the scheduled daily fetch: the pad is reset to a
+    blank template before each meeting, and archiving that blank would freeze it
+    as the capture and block the real notes forever (fetch is idempotent per
+    date). When set, a blank pad is left uncaptured so a later day can retry.
     """
     capture = db.get_capture_by_date(meeting_date)
     if capture:
         log.info(f"[fetch] already captured {meeting_date} (id={capture['id']})")
         capture_id = capture['id']
     else:
-        content, capture_id = fetch.fetch_and_archive(meeting_date)
+        content = fetch.fetch_url(config.PAD_URL)
+        if require_content and not content_guard.is_meeting_filled(content):
+            log.warning(f"[fetch] {meeting_date}: not capturing — "
+                        f"{content_guard.blank_reason(content)}")
+            return None
+        _, capture_id = fetch.archive_raw(meeting_date, content, config.PAD_URL)
         log.info(f"[fetch] archived {meeting_date} ({len(content)} bytes, capture id={capture_id})")
 
     existing_txn = db.get_latest_transformation(capture_id)
@@ -427,10 +438,18 @@ if __name__ == '__main__':
                         help='Process but do not write output or publish')
     parser.add_argument('--fetch-only', action='store_true',
                         help='Archive raw pad content only, skip processing')
+    parser.add_argument('--require-content', action='store_true',
+                        help='With --fetch-only: do not capture a blank/reset pad '
+                             '(exit 2 instead), so the scheduled retry can try later')
     args = parser.parse_args()
 
     if args.fetch_only:
-        capture_id = fetch_only(args.date)
+        # Exit codes consumed by deploy/scheduled-fetch.sh:
+        #   0 = captured (or already had it)   2 = pad blank, nothing captured
+        #   other = error (e.g. network) — caller retries
+        capture_id = fetch_only(args.date, require_content=args.require_content)
+        if capture_id is None:
+            sys.exit(2)
         log.info(f"[fetch-only] capture id={capture_id}")
         sys.exit(0)
 

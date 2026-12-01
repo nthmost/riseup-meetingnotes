@@ -373,40 +373,47 @@ ssh yourserver tail -f /var/log/nbarchive/error.log
 
 ### Scheduled pad fetch
 
-Meetings are ingested automatically by a **weekly systemd timer**, not by the
-web UI:
+Meetings are ingested automatically by a **daily systemd timer** across the
+whole window after a meeting, not by the web UI:
 
-- `meetingnotes-fetch.timer` fires **Wednesday 11:00 UTC** (≈ 4am PDT), the
-  morning after the Tuesday meeting.
-- `meetingnotes-fetch.service` runs
-  `pipeline.run --date $(date -d yesterday +%Y_%m_%d) --fetch-only`, archiving
-  whatever is currently on the pad (`NB_PAD_URL`) under **yesterday's** date
-  (i.e. the Tuesday meeting date).
+- `meetingnotes-fetch.timer` fires **every morning Wed→Mon at 11:00 UTC**
+  (≈ 3am PST / 4am PDT). Tuesdays are skipped (meeting / pad-reset day).
+- `meetingnotes-fetch.service` runs `deploy/scheduled-fetch.sh`, which targets
+  **the most recent Tuesday meeting** and runs
+  `pipeline.run --date <that Tuesday> --fetch-only --require-content`.
 
-The pad is a single live document that gets overwritten for each meeting, so
-the fetch only captures the correct notes if it runs **before** the pad is
-reused for the next meeting.
+**Why daily, not weekly.** The pad is a single live document reused each week,
+so there's a limited window to capture a meeting. A single scheduled fetch is a
+single point of failure — one unreachable morning (or an early pad reset)
+*silently* loses the week. Capturing every day Wed→Mon turns that one chance
+into six:
+
+- Capture is idempotent per date, so **the first good grab wins and every later
+  run is a quiet no-op** — the Wednesday-morning version is frozen and nobody
+  can keep editing the notes into the archive all week.
+- A failed or blank morning costs nothing: a later day in the window retries.
+  (This is exactly what dropped `2026-11-24` — the Nov 25 fetch couldn't reach
+  the pad and nothing retried; a daily window would have caught it by Thursday.)
+
+**Blank-pad guard.** `--require-content` refuses to archive a pad that still
+shows the blank/reset template (`pipeline/content_guard.py`: fewer than two
+attendees in the Introductions roll → treated as not-yet-filled, exit code 2).
+Without it, a fetch landing on a freshly reset pad would archive the blank as
+the capture and, because capture is idempotent, permanently block the real
+notes. The guard biases hard toward "blank" so it can never silently archive a
+wrong meeting; the cost of a false "blank" is just one skipped day.
+
+**Alerting.** `scheduled-fetch.sh` posts to Discord (`DISCORD_WEBHOOK_URL`, via
+`EnvironmentFile=-/home/nthmost/.secrets/zephyr-discord.env`) on a hard fetch
+failure (after 5 retries, 5 min apart), and on a **still-missing meeting at the
+end of the window** (Monday) — the signal that was missing when `2026-11-24`
+went unnoticed for a week. A successful capture is silent.
 
 ```bash
 ssh yourserver systemctl list-timers meetingnotes-fetch.timer
 ssh yourserver systemctl status meetingnotes-fetch.service
 ssh yourserver journalctl -u meetingnotes-fetch.service --since '-8 days'
 ```
-
-**Retry on transient failure.** The fetch is a `oneshot`, which systemd never
-auto-restarts, so the retry lives inside `ExecStart`: it reattempts up to **5
-times, 5 minutes apart** before giving up (`TimeoutStartSec=1800` leaves room
-for the sleeps). `--fetch-only` is idempotent per date — a re-run on an
-already-captured date is a harmless no-op — so retries never duplicate a
-capture. This exists because a dropped fetch *silently* loses that week's
-notes once the pad is reused.
-
-> **Residual limitation.** If the pad or wiki is unreachable for the entire
-> ~20-minute retry window, the meeting is still missed and the service ends in
-> `failed` state (`Persistent=true` only reruns a *missed* timer — host off —
-> not a *failed* one). Watch for a `failed` state and recover manually (below).
-> This is what happened to the 2026-10-20 meeting before the retry was added:
-> the Oct 21 fetch failed outright and the meeting was absent until re-fetched.
 
 ### Recovering a missing meeting
 

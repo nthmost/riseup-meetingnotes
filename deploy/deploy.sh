@@ -44,17 +44,23 @@ sync_code() {
 }
 
 sync_units() {
-    log "Syncing systemd unit files ..."
+    log "Syncing systemd unit files + fetch script ..."
+    # sync_code excludes deploy/, so ship the fetch script here too; the fetch
+    # service's ExecStart points at $REMOTE_DIR/deploy/scheduled-fetch.sh.
     scp "$SCRIPT_DIR"/meetingnotes.service \
         "$SCRIPT_DIR"/meetingnotes-fetch.service \
         "$SCRIPT_DIR"/meetingnotes-fetch.timer \
+        "$SCRIPT_DIR"/scheduled-fetch.sh \
         "$HOST:/tmp/"
     ssh "$HOST" "
         sudo cp /tmp/meetingnotes.service       /etc/systemd/system/meetingnotes.service
         sudo cp /tmp/meetingnotes-fetch.service /etc/systemd/system/meetingnotes-fetch.service
         sudo cp /tmp/meetingnotes-fetch.timer   /etc/systemd/system/meetingnotes-fetch.timer
+        mkdir -p $REMOTE_DIR/deploy
+        cp /tmp/scheduled-fetch.sh $REMOTE_DIR/deploy/scheduled-fetch.sh
+        chmod +x $REMOTE_DIR/deploy/scheduled-fetch.sh
         sudo systemctl daemon-reload
-        rm -f /tmp/meetingnotes.service /tmp/meetingnotes-fetch.service /tmp/meetingnotes-fetch.timer
+        rm -f /tmp/meetingnotes.service /tmp/meetingnotes-fetch.service /tmp/meetingnotes-fetch.timer /tmp/scheduled-fetch.sh
     "
 }
 
