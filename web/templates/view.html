@@ -88,6 +88,18 @@
   .form-row-2 { display:flex; gap:10px; }
   .form-row-2 > div { flex:1; display:flex; flex-direction:column; }
 
+  /* ── Pass selector ── */
+  .win-select {
+    background: #fff;
+    border: 2px solid;
+    border-color: #808080 #dfdfdf #dfdfdf #808080;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 4px;
+    align-self: center;
+    cursor: pointer;
+  }
+
   .login-prompt { font-size:11px; color:#808080; }
   .login-prompt a { color:#000080; }
 
@@ -198,13 +210,16 @@
       <a href="/history/{{ capture.meeting_date }}"><button class="win-btn">📋 History ({{ all_txns|length }})</button></a>
       <div class="win-toolbar-sep"></div>
       {% if all_txns|length > 1 %}
-        {% for t in all_txns %}
-          <a href="/view/{{ capture.meeting_date }}?txn={{ t.id }}">
-            <button class="win-btn {% if txn and t.id == txn.id %}active{% endif %}">
-              Pass {{ loop.index }}
-            </button>
-          </a>
-        {% endfor %}
+        <label for="pass-select" style="font-size:11px; align-self:center; padding:0 4px;">Pass:</label>
+        <select id="pass-select" class="win-select"
+                onchange="if(this.value) window.location = this.value;">
+          {% for t in all_txns %}
+            <option value="/view/{{ capture.meeting_date }}?txn={{ t.id }}"
+                    {% if txn and t.id == txn.id %}selected{% endif %}>
+              Pass {{ loop.index }}{% if loop.last %} (latest){% endif %}
+            </option>
+          {% endfor %}
+        </select>
         <div class="win-toolbar-sep"></div>
       {% endif %}
       <a id="link-open" href="{{ wiki_net }}" target="_blank"><button class="win-btn">↗ Open in Tab</button></a>
