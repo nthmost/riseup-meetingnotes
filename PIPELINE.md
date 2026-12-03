@@ -228,13 +228,23 @@ in using Claude Haiku.
 
 - A 1–3 sentence plain-text TLDR
 - Bullet points for: Fundraising Update, Announcements, Finances, New members,
-  New associates, Consensus Items, Discussion Items
+  New access members, Consensus Items, Discussion Items
 - Factual extractions only — what topics came up, what outcomes were reached,
   who attended as a new member. No paraphrasing of dialogue.
 - For new members, the membership tier is included if stated in the notes
   (current tiers: Core Member, Access Member, Philanthropist — fetched live
   from the wiki's Membership page so the prompt stays current as naming
-  conventions evolve)
+  conventions evolve). The bullet is labelled **New access members**, not
+  "associates" — "Associate" / "Associate Member" is a deprecated tier name
+  and the prompt forbids emitting it.
+- Category bullets (Announcements, Fundraising Update, Finances) are kept
+  terse: short semicolon-separated noun phrases (~8 words), figures preserved,
+  filler verbs/articles dropped. The one-label-per-bullet template is retained
+  so meetings stay scannable side by side.
+- For finances, a reimbursement or spending request is only written as
+  "approved" when the notes explicitly say so. Noisebridge records approvals
+  when they happen, so an unstated outcome means *not* approved — the prompt
+  renders those as "requested", never "approved".
 - For consensus items: a clear distinction between *proposed* (raised at this
   meeting) and *passed* (explicitly confirmed with no blocks). The word
   "resolved" in formal proposal language does not mean the item passed.
