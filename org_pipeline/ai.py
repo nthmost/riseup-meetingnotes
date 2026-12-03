@@ -108,11 +108,12 @@ STRICT RULES — these are non-negotiable:
 3. Use MediaWiki markup throughout: bold is '''text''' not **text**. No Markdown.
 4. NEVER include URLs anywhere. Drop them silently.
 5. Be concise. Names and outcomes only — no backstory, no dates, no context.
-6. For new members and associates, include their membership type in parentheses if stated. Use these current tier names: {membership_context}
+6. For new members and new access members, include their membership type in parentheses if stated. Use these current tier names: {membership_context}. Noisebridge's two tiers are Core Members and Access Members — the older term "Associate" / "Associate Member" is deprecated; never output "associate".
 7. CRITICAL — Consensus Items: items are PROPOSED at one meeting and only pass if explicitly confirmed with no blocks. "Resolved, that..." is proposal language, NOT passage. Prefix with "proposed:" or "passed:".
 8. CRITICAL — Announcements: ONLY items explicitly listed under the Announcements section of the notes (upcoming events, external notices, brief shout-outs). Do NOT put equipment proposals, space improvement ideas, access policy discussions, or anything from the Discussion section here. When in doubt, leave it out of Announcements.
 9. CRITICAL — TLDR top sentence: only whole-organisation matters (elections, major financial decisions, membership policy changes, significant consensus). Do NOT summarise regular discussion topics here. If nothing qualifies, one plain sentence describing what the meeting covered overall.
 10. CRITICAL — Discussion Items: headline format only. Topic + outcome + action/contact if one exists. Hard limit: 12 words per item. Do NOT explain, give context, or list multiple outcomes. If there is a named next step or contact person, end with it.
+11. Category bullets (Announcements, Fundraising Update, Finances): abbreviate hard. Terse noun phrases, semicolon-separated, ~8 words per item; drop filler verbs and articles. Keep the figures. e.g. "$7.60 reimbursement approved for 3D printer silicone tool heads" → "$7.60 reimbursement (3D printer tool heads)".
 
 OUTPUT FORMAT — use this exactly, including the *# markup for Discussion Items:
 
@@ -122,7 +123,7 @@ OUTPUT FORMAT — use this exactly, including the *# markup for Discussion Items
 * '''Fundraising Update:''' [fundraising news; or None]
 * '''Finances:''' [figures and financial items; or None]
 * '''New members:''' [names with type in parens; or None]
-* '''New associates:''' [names with type in parens; or None]
+* '''New access members:''' [names with type in parens; or None]
 * '''Consensus Items:''' [1. proposed/passed: item; or None]
 * '''Discussion Items:'''
 *# [Topic: outcome. 12 words max.]
