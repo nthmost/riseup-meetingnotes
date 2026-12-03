@@ -31,6 +31,13 @@ from pipeline import fetch, adapter, content_guard
 from pipeline.publish import publish as _publish
 from pipeline.trace import format_trace_markdown
 
+# org_pipeline/ holds the pure text transforms; expose it on sys.path the same
+# way the pytest conftest and the processor subprocess do.
+_ORG_PIPELINE_DIR = Path(__file__).resolve().parent.parent / 'org_pipeline'
+if str(_ORG_PIPELINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_ORG_PIPELINE_DIR))
+from transforms import link_summary_discussion_items  # noqa: E402
+
 log = logging.getLogger(__name__)
 
 
@@ -407,6 +414,8 @@ def insert_summary_pass(
 
     original = Path(parent['output_path']).read_text('utf-8')
     new_content = _apply_summary(original, summary_text)
+    # Make each summary Discussion-Items bullet jump to its detailed section.
+    new_content = link_summary_discussion_items(new_content)
 
     flags = {'generate_ai_summary': False, 'summary_source': 'user_reviewed'}
     inp = PipelineInput(

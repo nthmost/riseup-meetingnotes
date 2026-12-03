@@ -434,6 +434,129 @@ def insert_summary(text: str, summary_text: str) -> str:
     return '\n'.join(new_lines)
 
 
+# ================================================================
+# SUMMARY → SECTION LINKING
+#
+# Turn each Meeting Summary "Discussion Items" bullet into a
+# MediaWiki same-page link to its detailed "== N: topic ==" section,
+# so a reader can click a summary line to jump to the full write-up.
+# ================================================================
+
+_LINK_STOPWORDS = {
+    'the', 'a', 'an', 'of', 'for', 'to', 'and', 'or', 'on', 'in', 'at',
+    'is', 'are', 'be', 'new', 'item', 'items', 're', 'vs',
+}
+
+
+def _topic_words(text: str) -> set:
+    """Lowercase significant-word set for fuzzy topic matching."""
+    text = re.sub(r"'''|''", '', text)              # drop bold/italic markup
+    text = re.sub(r'\[\[[^\]]*\]\]', ' ', text)     # drop existing wikilinks
+    words = re.findall(r'[a-z0-9]+', text.lower())
+    return {w for w in words if len(w) > 2 and w not in _LINK_STOPWORDS}
+
+
+def _discussion_sections(lines: list) -> list:
+    """
+    Detailed Discussion Items subsections in document order.
+
+    Returns a list of (anchor, topic_words) where anchor is the exact
+    heading text (e.g. '1: Wheezy ATL') that MediaWiki turns into the
+    section's HTML anchor.
+    """
+    sections = []
+    for line in lines:
+        m = re.match(r'^(=+)\s*(\d+:\s*.+?)\s*\1\s*$', line.strip())
+        if not m:
+            continue
+        anchor = m.group(2).strip()
+        topic = re.sub(r'^\d+:\s*', '', anchor)
+        sections.append((anchor, _topic_words(topic)))
+    return sections
+
+
+def link_summary_discussion_items(text: str) -> str:
+    """
+    Wrap each Meeting Summary Discussion-Items bullet in a MediaWiki link to
+    its detailed '== N: topic ==' subsection, so clicking a summary line jumps
+    to the full write-up (works on the wiki and inside nbarchive's iframe).
+
+    Matching is fuzzy (topic word-overlap) with a positional fallback: the
+    k-th bullet links to its best-matching section, else to the k-th section.
+    Bullets that are blank, already links, or have no section to point at are
+    left untouched. Returns the text unchanged when either the summary list or
+    the detailed sections are absent, so it is safe to run unconditionally.
+    """
+    lines = text.split('\n')
+    sections = _discussion_sections(lines)
+    if not sections:
+        return text
+
+    # Collect the line indices of the summary's Discussion-Items bullets.
+    item_idxs = []
+    in_summary = False
+    in_list = False
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if re.match(r'^==\s*Meeting Summary\s*==$', stripped):
+            in_summary = True
+            continue
+        if not in_summary:
+            continue
+        # A new top-/second-level heading ends the summary section.
+        if re.match(r'^=+\s*\w', stripped) and not re.match(r'^==\s*Meeting Summary', stripped):
+            break
+        if re.match(r"^\*\s*'''Discussion Items:?'''", stripped):
+            in_list = True
+            continue
+        if in_list:
+            if stripped.startswith('*#'):
+                item_idxs.append(i)
+            elif stripped == '':
+                continue
+            else:
+                break  # a non-item line closes the Discussion-Items list
+
+    if not item_idxs:
+        return text
+
+    for k, li in enumerate(item_idxs):
+        m = re.match(r'^(\s*\*#\s*)(.*)$', lines[li])
+        if not m:
+            continue
+        prefix, body = m.group(1), m.group(2)
+        if not body.strip() or '[[' in body:
+            continue  # empty or already linked
+
+        item_words = _topic_words(body.split(':', 1)[0])
+
+        best_idx, best_score = None, 0.0
+        for si, (_, swords) in enumerate(sections):
+            if not swords or not item_words:
+                continue
+            overlap = len(item_words & swords)
+            if not overlap:
+                continue
+            score = overlap / min(len(item_words), len(swords))
+            if score > best_score:
+                best_score, best_idx = score, si
+
+        if best_idx is not None and best_score >= 0.5:
+            target = best_idx
+        elif k < len(sections):
+            target = k  # positional fallback
+        else:
+            continue  # more bullets than sections — leave this one plain
+
+        anchor = sections[target][0]
+        if '|' in anchor:
+            continue  # cannot form a safe wikilink target
+        label = body.replace('|', '{{!}}')
+        lines[li] = f'{prefix}[[#{anchor}|{label}]]'
+
+    return '\n'.join(lines)
+
+
 def fix_metadata_table(text: str) -> str:
     """
     Reformat the meeting metadata wikitable header so that:

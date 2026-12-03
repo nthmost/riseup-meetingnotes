@@ -15,6 +15,7 @@ from transforms import (
     fix_discussion_item_blocks,
     strip_angle_bracket_placeholders,
     insert_summary,
+    link_summary_discussion_items,
     ensure_bullets,
     _ordinal,
     strip_artifacts,
@@ -454,3 +455,62 @@ def test_fix_metadata_table_preserves_hyphenated_name():
     )
     result = fix_metadata_table(text)
     assert '| Jean-Luc' in result
+
+
+# ── link_summary_discussion_items ──────────────────────────────────────────────
+
+def _summary_doc(*items):
+    """Build a minimal page: a Meeting Summary list + two detailed sections."""
+    bullets = '\n'.join(f'*# {it}' for it in items)
+    return (
+        '== Meeting Summary ==\n'
+        "'''The meeting covered a few topics.'''\n"
+        "* '''Discussion Items:'''\n"
+        f'{bullets}\n'
+        '\n'
+        '= Discussion Items =\n'
+        '== 1: Budget for laser cutter ==\n'
+        'Full write-up about the laser cutter.\n'
+        '== 2: Front door lock replacement ==\n'
+        'Full write-up about the lock.\n'
+    )
+
+
+def test_link_summary_fuzzy_match():
+    doc = _summary_doc('Laser cutter: $500 approved', 'Door lock: deferred')
+    out = link_summary_discussion_items(doc)
+    # fuzzy word-overlap routes each bullet to the right section regardless of order
+    assert '*# [[#1: Budget for laser cutter|Laser cutter: $500 approved]]' in out
+    assert '*# [[#2: Front door lock replacement|Door lock: deferred]]' in out
+
+
+def test_link_summary_positional_fallback():
+    # no shared words with either heading → fall back to position (k-th section)
+    doc = _summary_doc('Mystery topic one: ok', 'Mystery topic two: ok')
+    out = link_summary_discussion_items(doc)
+    assert '*# [[#1: Budget for laser cutter|Mystery topic one: ok]]' in out
+    assert '*# [[#2: Front door lock replacement|Mystery topic two: ok]]' in out
+
+
+def test_link_summary_more_bullets_than_sections_left_plain():
+    doc = _summary_doc('Laser cutter: approved', 'Door lock: deferred', 'Bonus unrelated item: noted')
+    out = link_summary_discussion_items(doc)
+    lines = out.split('\n')
+    # the third bullet has no section to point at — stays unlinked
+    assert any(l == '*# Bonus unrelated item: noted' for l in lines)
+
+
+def test_link_summary_idempotent():
+    doc = _summary_doc('Laser cutter: approved', 'Door lock: deferred')
+    once = link_summary_discussion_items(doc)
+    twice = link_summary_discussion_items(once)
+    assert once == twice  # already-linked bullets are skipped
+
+
+def test_link_summary_no_sections_noop():
+    doc = (
+        '== Meeting Summary ==\n'
+        "* '''Discussion Items:'''\n"
+        '*# Something happened: ok\n'
+    )
+    assert link_summary_discussion_items(doc) == doc
