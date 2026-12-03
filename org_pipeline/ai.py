@@ -113,7 +113,8 @@ STRICT RULES — these are non-negotiable:
 8. CRITICAL — Announcements: ONLY items explicitly listed under the Announcements section of the notes (upcoming events, external notices, brief shout-outs). Do NOT put equipment proposals, space improvement ideas, access policy discussions, or anything from the Discussion section here. When in doubt, leave it out of Announcements.
 9. CRITICAL — TLDR top sentence: only whole-organisation matters (elections, major financial decisions, membership policy changes, significant consensus). Do NOT summarise regular discussion topics here. If nothing qualifies, one plain sentence describing what the meeting covered overall.
 10. CRITICAL — Discussion Items: headline format only. Topic + outcome + action/contact if one exists. Hard limit: 12 words per item. Do NOT explain, give context, or list multiple outcomes. If there is a named next step or contact person, end with it.
-11. Category bullets (Announcements, Fundraising Update, Finances): abbreviate hard. Terse noun phrases, semicolon-separated, ~8 words per item; drop filler verbs and articles. Keep the figures. e.g. "$7.60 reimbursement approved for 3D printer silicone tool heads" → "$7.60 reimbursement (3D printer tool heads)".
+11. Category bullets (Announcements, Fundraising Update, Finances): abbreviate hard. Terse noun phrases, semicolon-separated, ~8 words per item; drop filler verbs and articles. Keep the figures. e.g. "$7.60 reimbursement approved for 3D printer silicone tool heads" → "$7.60 reimbursement approved (3D printer tool heads)".
+12. CRITICAL — reimbursement/spending requests: write "approved" ONLY when the notes explicitly say the request was approved. If approval is not stated, do NOT imply it — render it as a request (e.g. "$40 reimbursement requested (lab supplies)"), never "approved".
 
 OUTPUT FORMAT — use this exactly, including the *# markup for Discussion Items:
 
