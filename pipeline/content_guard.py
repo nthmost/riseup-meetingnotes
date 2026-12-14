@@ -16,10 +16,12 @@ false "filled" is a silently wrong archive — so we take the former every time.
 """
 import re
 
-# A real NB meeting always opens with an Introductions round — one bullet per
-# attendee ("* Name - pronouns - ..."). The reset template has none. Requiring
-# at least two real attendees makes a false "filled" essentially impossible
-# (quorum is far higher) while a stray example bullet can't trip it.
+# A real NB meeting always opens with an Introductions round — one line per
+# attendee. Note-takers write these either as bullets ("* Name - pronouns - ...")
+# or as plain lines ("Name He/Him: answer", "Name, she/her: ..."). The reset
+# template has none. Requiring at least two real attendees makes a false
+# "filled" essentially impossible (quorum is far higher) while a stray example
+# line can't trip it.
 MIN_ATTENDEES = 2
 
 
@@ -34,14 +36,26 @@ def _introductions_block(content: str) -> str:
     return content[start:start + nxt.start()] if nxt else content[start:]
 
 
+# A plain (non-bullet) attendee line: a short name-ish lead followed by a
+# separator — "Trey: ...", "Jonathan, He/Him: ...", "Heather - pie". A bare
+# prompt like "Favorite Blinkenlights" has no separator and is not counted.
+_PLAIN_ATTENDEE = re.compile(r'^[^\s:,\-–—][^:,\-–—]{0,40}?\s*[:,\-–—]')
+
+
 def count_attendees(content: str) -> int:
-    """Number of attendee bullets in the Introductions section."""
+    """Number of attendee lines in the Introductions section."""
+    block = re.sub(r'<!--.*?-->', '', _introductions_block(content), flags=re.DOTALL)
     n = 0
-    for line in _introductions_block(content).splitlines():
+    for line in block.splitlines():
         s = line.strip()
-        if not s.startswith('*'):
+        if not s:
             continue
-        item = s.lstrip('*').strip()
+        if s.startswith('*'):
+            item = s.lstrip('*').strip()
+        elif _PLAIN_ATTENDEE.match(s):
+            item = s
+        else:
+            continue
         # Skip the "Question: ...?" prompt and empty bullets.
         if not item or item.lower().startswith('question'):
             continue

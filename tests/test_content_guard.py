@@ -80,3 +80,30 @@ def test_missing_introductions_section_is_not_filled():
 
 def test_blank_reason_mentions_attendee_count():
     assert "0 attendee" in cg.blank_reason(BLANK)
+
+
+# Dec 2026: note-takers wrote the roll as plain "Name pronouns: answer" lines
+# with no bullets, under a bare prompt line. Must still count as filled.
+PLAIN_ROLL = """\
+= Introductions =
+<!-- * Ask people to share their name, pronouns -->
+Favorite Blinkenlights
+Trey: He/Him, Vape Blinkenlights
+Jonathan, He/Him: Sk6803
+Chaz He/Whatever: Dream Productivity Lights
+SolderFumes: ...
+Heather: she/her. FlashenTashen
+
+= Short announcements and events =
+"""
+
+
+def test_plain_unbulleted_roll_counts():
+    assert cg.count_attendees(PLAIN_ROLL) == 5
+    assert cg.is_meeting_filled(PLAIN_ROLL)
+
+
+def test_bare_prompt_and_comment_not_counted():
+    blank = ("= Introductions =\n<!-- * Ask: name, pronouns -->\n"
+             "Favorite Blinkenlights\n\n= Next =\n")
+    assert cg.count_attendees(blank) == 0
