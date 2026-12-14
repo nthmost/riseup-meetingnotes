@@ -209,7 +209,7 @@ cp .env.example .env
 | `NB_WIKI_PAGE_URL` | `https://www.noisebridge.net/wiki` | Wiki base URL for links |
 | `NB_WIKI_EU_URL` | `https://www.noisebridge.eu/wiki` | Mirror wiki URL |
 | `NB_WIKI_PREVIEW_PREFIX` | `User:Bot/Meeting_Notes_` | Page prefix for draft previews |
-| `NB_WIKI_TEMPLATE_TITLE` | `Meeting Notes Template` | Wiki page to monitor for template changes |
+| `NB_WIKI_TEMPLATE_TITLE` | `Meeting Notes Template` | Wiki meeting template: monitored for changes, and the baseline the blank-pad guard diffs against (required for `--require-content`) |
 | `NB_USER_AGENT` | `NBArchive/1.0` | HTTP User-Agent for outbound requests. Add a contact URL: `NBArchive/1.0 (https://your-site)` |
 
 ---
@@ -396,8 +396,15 @@ into six:
   the pad and nothing retried; a daily window would have caught it by Thursday.)
 
 **Blank-pad guard.** `--require-content` refuses to archive a pad that still
-shows the blank/reset template (`pipeline/content_guard.py`: fewer than two
-attendees in the Introductions roll → treated as not-yet-filled, exit code 2).
+shows the blank/reset template (`pipeline/content_guard.py`, exit code 2). It
+is deliberately **format-agnostic** — notes are taken by whoever shows up, in
+whatever style (bullets, dashes, `Name: answer`, prose, mixed), so it never
+parses the notes' structure. Instead it diffs the pad against the meeting
+template (`NB_WIKI_TEMPLATE_TITLE`, fetched each run and cached as
+`$NB_RAW_DIR/meeting_template.txt` for when the wiki is down) and counts the
+lines of text people actually wrote; fewer than 15 → not-yet-filled. With no
+template available at all it reports blank. **Requires `NB_WIKI_TEMPLATE_TITLE`
+to be set** for scheduled fetches.
 Without it, a fetch landing on a freshly reset pad would archive the blank as
 the capture and, because capture is idempotent, permanently block the real
 notes. The guard biases hard toward "blank" so it can never silently archive a

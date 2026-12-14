@@ -3,73 +3,105 @@ pipeline/content_guard.py — tell a real, filled-in meeting apart from the
 blank/reset pad template.
 
 The Riseup pad is reused every week: before each meeting it gets reset to a
-blank template (section headers, an Introductions prompt, empty bodies) and is
-filled in during the meeting. If a fetch lands on the reset template it must
-NOT be recorded as a capture — a blank capture masquerades as the meeting and
-permanently blocks the real notes from ever being captured (the fetch is
-idempotent per date, so "already captured" would short-circuit every retry).
+blank copy of the org's meeting-notes template and is filled in during the
+meeting. If a fetch lands on the reset template it must NOT be recorded as a
+capture — a blank capture masquerades as the meeting and permanently blocks the
+real notes from ever being captured (the fetch is idempotent per date, so
+"already captured" would short-circuit every retry).
 
-We bias hard toward "blank": only content carrying clear positive evidence of a
-held meeting counts as filled. The cost of a false "blank" is one skipped fetch
-(the daily window retries, and a persistent miss is alerted); the cost of a
-false "filled" is a silently wrong archive — so we take the former every time.
+The signal is deliberately format-agnostic. Notes are taken by whoever shows up,
+in whatever style they like — bullets, dashes, "Name: answer", "name, answer",
+free prose, mixed within one meeting. So we never parse the notes' structure.
+Instead we diff the pad against the template itself: every line that also
+appears in the template is discarded, and what remains is text people actually
+wrote. A reset pad has ~none; a held meeting has dozens to hundreds of lines.
 """
+import logging
 import re
+from pathlib import Path
+from typing import Callable, Iterable
 
-# A real NB meeting always opens with an Introductions round — one line per
-# attendee. Note-takers write these either as bullets ("* Name - pronouns - ...")
-# or as plain lines ("Name He/Him: answer", "Name, she/her: ..."). The reset
-# template has none. Requiring at least two real attendees makes a false
-# "filled" essentially impossible (quorum is far higher) while a stray example
-# line can't trip it.
-MIN_ATTENDEES = 2
+log = logging.getLogger(__name__)
 
-
-def _introductions_block(content: str) -> str:
-    """Text between the Introductions header and the next section header."""
-    m = re.search(r'^=+\s*Introductions\s*=+\s*$', content,
-                  re.IGNORECASE | re.MULTILINE)
-    if not m:
-        return ''
-    start = m.end()
-    nxt = re.search(r'^=+\s*\S.*?=+\s*$', content[start:], re.MULTILINE)
-    return content[start:start + nxt.start()] if nxt else content[start:]
+# Lines of written-in text needed to call a pad "filled". The blank template
+# scores 0; the sparsest real meeting in the archive (2026-10-13) scores 25 and
+# a typical one 80-150. 15 leaves headroom for a facilitator pre-filling a date,
+# names and a few pre-announcements onto a reset pad before the meeting.
+MIN_NOVEL_LINES = 15
 
 
-# A plain (non-bullet) attendee line: a short name-ish lead followed by a
-# separator — "Trey: ...", "Jonathan, He/Him: ...", "Heather - pie". A bare
-# prompt like "Favorite Blinkenlights" has no separator and is not counted.
-_PLAIN_ATTENDEE = re.compile(r'^[^\s:,\-–—][^:,\-–—]{0,40}?\s*[:,\-–—]')
-
-
-def count_attendees(content: str) -> int:
-    """Number of attendee lines in the Introductions section."""
-    block = re.sub(r'<!--.*?-->', '', _introductions_block(content), flags=re.DOTALL)
-    n = 0
-    for line in block.splitlines():
-        s = line.strip()
-        if not s:
+def _norm_lines(text: str) -> list[str]:
+    """Comment-free, whitespace-collapsed, lowercased lines with real content."""
+    text = re.sub(r'<!--.*?-->', '', text, flags=re.DOTALL)
+    out = []
+    for line in text.splitlines():
+        line = re.sub(r'\s+', ' ', line).strip()
+        # Skip blank lines and pure markup/punctuation ("|-", "----", "|}").
+        if len(re.sub(r'[\W_]', '', line)) < 3:
             continue
-        if s.startswith('*'):
-            item = s.lstrip('*').strip()
-        elif _PLAIN_ATTENDEE.match(s):
-            item = s
-        else:
-            continue
-        # Skip the "Question: ...?" prompt and empty bullets.
-        if not item or item.lower().startswith('question'):
-            continue
-        n += 1
-    return n
+        out.append(line.lower())
+    return out
 
 
-def is_meeting_filled(content: str) -> bool:
-    """True when content shows positive evidence of a real, held meeting."""
-    return count_attendees(content) >= MIN_ATTENDEES
+def novel_lines(content: str, templates: Iterable[str]) -> list[str]:
+    """Lines of content that don't appear in any of the template texts."""
+    tpl: set[str] = set()
+    for t in templates:
+        tpl.update(_norm_lines(t))
+    return [l for l in _norm_lines(content) if l not in tpl]
 
 
-def blank_reason(content: str) -> str:
+def is_meeting_filled(content: str, templates: Iterable[str]) -> bool:
+    """True when the pad carries enough written-in text to be a held meeting.
+
+    With no template to compare against we can't tell, so we say "blank": a
+    false blank costs one skipped fetch (retried daily, alerted if persistent),
+    a false filled silently freezes the wrong content into the archive.
+    """
+    templates = [t for t in templates if t]
+    if not templates:
+        return False
+    return len(novel_lines(content, templates)) >= MIN_NOVEL_LINES
+
+
+def blank_reason(content: str, templates: Iterable[str]) -> str:
     """Human-readable explanation for why content was judged blank."""
-    return (f"Introductions lists {count_attendees(content)} attendee(s) "
-            f"(need >= {MIN_ATTENDEES}) — looks like the blank/reset pad template, "
-            f"not a filled-in meeting")
+    templates = [t for t in templates if t]
+    if not templates:
+        return ("no meeting template available to compare against "
+                "(set NB_WIKI_TEMPLATE_TITLE; wiki unreachable and no cached copy)")
+    n = len(novel_lines(content, templates))
+    return (f"only {n} line(s) of text beyond the template (need >= {MIN_NOVEL_LINES}) "
+            f"— looks like the blank/reset pad, not a filled-in meeting")
+
+
+def load_templates(title: str,
+                   fetch_page: Callable[[str], tuple[str | None, object]],
+                   cache_path: Path) -> list[str]:
+    """Current template from the wiki plus the last cached copy.
+
+    Both are returned (when they differ) so a pad reset from a slightly older
+    template still diffs clean. A successful fetch refreshes the cache, which is
+    the fallback when the wiki is unreachable.
+    """
+    texts: list[str] = []
+    cached = None
+    if cache_path.exists():
+        cached = cache_path.read_text(encoding='utf-8', errors='replace')
+    if title:
+        try:
+            fresh, _ = fetch_page(title)
+        except Exception as e:  # network/wiki trouble: fall back to cache
+            log.warning(f"[guard] could not fetch template {title!r}: {e}")
+            fresh = None
+        if fresh:
+            texts.append(fresh)
+            if fresh != cached:
+                try:
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_text(fresh, encoding='utf-8')
+                except OSError as e:
+                    log.warning(f"[guard] could not cache template: {e}")
+    if cached and cached not in texts:
+        texts.append(cached)
+    return texts

@@ -285,10 +285,14 @@ def fetch_only(meeting_date: str, require_content: bool = False) -> int | None:
         capture_id = capture['id']
     else:
         content = fetch.fetch_url(config.PAD_URL)
-        if require_content and not content_guard.is_meeting_filled(content):
-            log.warning(f"[fetch] {meeting_date}: not capturing — "
-                        f"{content_guard.blank_reason(content)}")
-            return None
+        if require_content:
+            templates = content_guard.load_templates(
+                config.WIKI_TEMPLATE_TITLE, fetch.fetch_wiki_page,
+                config.RAW_DIR / 'meeting_template.txt')
+            if not content_guard.is_meeting_filled(content, templates):
+                log.warning(f"[fetch] {meeting_date}: not capturing — "
+                            f"{content_guard.blank_reason(content, templates)}")
+                return None
         _, capture_id = fetch.archive_raw(meeting_date, content, config.PAD_URL)
         log.info(f"[fetch] archived {meeting_date} ({len(content)} bytes, capture id={capture_id})")
 
