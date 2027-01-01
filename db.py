@@ -518,32 +518,32 @@ def get_job(job_id: int) -> Optional[sqlite3.Row]:
         return c.execute('SELECT * FROM pipeline_jobs WHERE id=?', (job_id,)).fetchone()
 
 
-def claim_next_pending_job() -> Optional[sqlite3.Row]:
+def claim_next_pending_job(started_at: Optional[str] = None) -> Optional[sqlite3.Row]:
     """
     Atomically claim the oldest pending job and mark it running.
 
-    Uses a single UPDATE with a subquery so only one worker can claim
-    a given job even when multiple background threads race.
+    Uses a single UPDATE ... RETURNING * with a subquery so only one worker
+    can claim a given job and each caller receives the exact row it claimed,
+    even if two workers claim jobs within the same timestamp.
     """
     with conn() as c:
-        started_at = datetime.now(timezone.utc).isoformat()
+        if started_at is None:
+            started_at = datetime.now(timezone.utc).isoformat()
         cur = c.execute(
             """UPDATE pipeline_jobs
                   SET status='running', started_at=?
                 WHERE id = (
                     SELECT id FROM pipeline_jobs
                      WHERE status='pending'
-                     ORDER BY created_at
+                     ORDER BY created_at, id
                      LIMIT 1
-                )""",
+                )
+            RETURNING *""",
             (started_at,),
         )
-        if cur.rowcount == 0:
-            return None
-        return c.execute(
-            "SELECT * FROM pipeline_jobs WHERE status='running' AND started_at=? LIMIT 1",
-            (started_at,),
-        ).fetchone()
+        row = cur.fetchone()
+        cur.close()
+        return row
 
 
 def update_job_done(job_id: int, finished_at: str, result_txn_id: Optional[int]):
