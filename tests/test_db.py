@@ -139,3 +139,43 @@ def test_set_transformation_raw_revision():
         db.set_transformation_raw_revision(txn_id, rev_id)
         txn = db.get_transformation(txn_id)
         assert txn['raw_revision_id'] == rev_id
+
+
+# ── pipeline_jobs ──────────────────────────────────────────────────────────────
+
+def test_claim_next_pending_job_fifo_and_empty():
+    with db.override_db(':memory:'):
+        db.init()
+        cap_id = _insert_capture()
+        j1 = db.insert_job(cap_id, None, {'a': 1}, '2026-04-21T00:00:01Z')
+        j2 = db.insert_job(cap_id, None, {'a': 2}, '2026-04-21T00:00:02Z')
+
+        claimed1 = db.claim_next_pending_job()
+        assert claimed1 is not None
+        assert claimed1['id'] == j1
+        assert claimed1['status'] == 'running'
+        assert claimed1['started_at'] is not None
+
+        claimed2 = db.claim_next_pending_job()
+        assert claimed2 is not None
+        assert claimed2['id'] == j2
+        assert claimed2['status'] == 'running'
+
+        assert db.claim_next_pending_job() is None
+
+
+def test_claim_next_pending_job_same_started_at_returns_newly_claimed_row():
+    with db.override_db(':memory:'):
+        db.init()
+        cap_id = _insert_capture()
+        j1 = db.insert_job(cap_id, None, {'n': 1}, '2026-04-21T00:00:01Z')
+        j2 = db.insert_job(cap_id, None, {'n': 2}, '2026-04-21T00:00:02Z')
+
+        same_ts = '2026-04-21T01:00:00+00:00'
+        claimed1 = db.claim_next_pending_job(started_at=same_ts)
+        claimed2 = db.claim_next_pending_job(started_at=same_ts)
+
+        assert claimed1 is not None and claimed1['id'] == j1
+        assert claimed2 is not None and claimed2['id'] == j2
+        assert claimed2['status'] == 'running'
+        assert claimed2['started_at'] == same_ts
